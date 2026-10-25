@@ -1,8 +1,3 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: ai-jobs
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,6 +5,11 @@ metadata:
   namespace: ai-jobs
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: ai-jobs
@@ -18,6 +18,17 @@ spec:
       labels:
         app: ai-jobs
     spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values: ["ai-jobs"]
+              topologyKey: kubernetes.io/hostname
       containers:
       - name: web
         image: docker.io/library/ai-jobs-dashboard:1.0
@@ -26,23 +37,25 @@ spec:
         - containerPort: 8000
         resources:
           requests:
-            cpu: 50m
-            memory: 64Mi
+            cpu: 100m
+            memory: 128Mi
           limits:
-            cpu: 300m
+            cpu: 500m
             memory: 256Mi
         readinessProbe:
           httpGet:
             path: /health
             port: 8000
-          initialDelaySeconds: 3
+          initialDelaySeconds: 10
           periodSeconds: 5
+          timeoutSeconds: 3
         livenessProbe:
           httpGet:
             path: /health
             port: 8000
-          initialDelaySeconds: 10
+          initialDelaySeconds: 20
           periodSeconds: 10
+          timeoutSeconds: 3
         env:
         - name: CLUSTER_NAME
           value: "cluster-a"
@@ -78,3 +91,21 @@ spec:
     - port: 80
       targetPort: 8000
       nodePort: 30080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ai-jobs
+  namespace: ai-jobs
+spec:
+  rules:
+  - host: ai-jobs-a.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ai-jobs
+            port:
+              number: 80
