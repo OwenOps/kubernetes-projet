@@ -18,92 +18,62 @@ spec:
       labels:
         app: ai-jobs
     spec:
+      nodeSelector:
+        role: app-worker
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchExpressions:
-              - key: app
-                operator: In
-                values: ["ai-jobs"]
-            topologyKey: kubernetes.io/hostname
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values: ["ai-jobs"]
+              topologyKey: kubernetes.io/hostname
       containers:
-      - name: web
-        image: docker.io/library/ai-jobs-dashboard:1.0
-        imagePullPolicy: Never
-        ports:
-        - containerPort: 8000
-        resources:
-          requests:
-            cpu: 100m
-            memory: 128Mi
-          limits:
-            cpu: 500m
-            memory: 256Mi
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 8000
-          initialDelaySeconds: 15
-          periodSeconds: 5
-          timeoutSeconds: 5
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 8000
-          initialDelaySeconds: 30
-          periodSeconds: 10
-          timeoutSeconds: 5
-        env:
-        - name: CLUSTER_NAME
-          value: "cluster-a"
-        - name: POD_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        - name: NODE_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: spec.nodeName
-        - name: APP_TITLE
-          valueFrom:
-            configMapKeyRef:
-              name: ai-jobs-config
-              key: APP_TITLE
-        - name: EXAMPLE_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: ai-jobs-secret
-              key: EXAMPLE_TOKEN
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: ai-jobs
-  namespace: ai-jobs
-spec:
-  type: NodePort
-  selector:
-    app: ai-jobs
-  ports:
-    - port: 80
-      targetPort: 8000
-      nodePort: 30080
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: ai-jobs
-  namespace: ai-jobs
-spec:
-  rules:
-  - host: ai-jobs-a.local
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: ai-jobs
-            port:
-              number: 80
+        - name: web
+          image: docker.io/library/ai-jobs-dashboard:1.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          env:
+            - name: CLUSTER_NAME
+              value: "cluster-a"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: APP_TITLE
+              valueFrom:
+                configMapKeyRef:
+                  name: ai-jobs-config
+                  key: APP_TITLE
+            - name: EXAMPLE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ai-jobs-secret
+                  key: EXAMPLE_TOKEN
