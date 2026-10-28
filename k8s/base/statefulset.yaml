@@ -29,6 +29,8 @@ spec:
       labels:
         app: redis-demo
     spec:
+      nodeSelector:
+        kubernetes.io/hostname: k8s-master
       containers:
         - name: redis
           image: redis:7-alpine
