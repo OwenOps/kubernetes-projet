@@ -4,9 +4,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Jobs Market Dashboard - Cluster HA</title>
+    <title>AI Jobs Market Dashboard - {{ cluster }}</title>
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- CDN Chart.js indispensable -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
@@ -17,15 +19,16 @@
                 <span>AI Jobs HA</span>
             </div>
             <nav class="nav-menu">
-                <a href="#" class="active"><i class="fa-solid fa-chart-line"></i> Dashboard</a>
-                <a href="#"><a class="nav-link" href="#workloads"><i class="fa-solid fa-cubes"></i> Workloads
-                        K8s</a></a>
-                <a href="#"><i class="fa-solid fa-database"></i> Redis State</a>
-                <a href="#"><i class="fa-solid fa-heart-pulse"></i> Cluster Health</a>
+                <a href="#" class="nav-link active" onclick="switchTab(event, 'dashboard')"><i
+                        class="fa-solid fa-chart-line"></i> Dashboard</a>
+                <a href="#" class="nav-link" onclick="switchTab(event, 'workloads')"><i class="fa-solid fa-cubes"></i>
+                    Workloads K8s</a>
+                <a href="#" class="nav-link" onclick="switchTab(event, 'health')"><i
+                        class="fa-solid fa-heart-pulse"></i> Health & Tests HA</a>
             </nav>
             <div class="cluster-badge">
                 <span class="status-dot online"></span>
-                <span>MicroK8s HA (2 Nodes)</span>
+                <span>Cluster: {{ cluster }}</span>
             </div>
         </aside>
 
@@ -33,118 +36,151 @@
             <header class="top-header">
                 <h1>Marché de l'Emploi IA & Métriques HA</h1>
                 <div class="header-status">
-                    <span class="badge badge-success"><i class="fa-solid fa-server"></i> Nodes: 2/2 Ready</span>
-                    <span class="badge badge-info"><i class="fa-solid fa-bolt"></i> Replicas: 2 Active</span>
+                    <span class="badge badge-info"><i class="fa-solid fa-cube"></i> Pod: {{ pod }}</span>
+                    <span class="badge badge-success"><i class="fa-solid fa-server"></i> Node: {{ node }}</span>
                 </div>
             </header>
 
-            <section class="kpi-grid">
-                <div class="card kpi-card">
-                    <div class="kpi-icon blue"><i class="fa-solid fa-briefcase"></i></div>
-                    <div class="kpi-info">
-                        <h3>Offres IA Détectées</h3>
-                        <p class="kpi-value">12,480</p>
-                        <span class="kpi-trend positive"><i class="fa-solid fa-arrow-trend-up"></i> +14% cette
-                            semaine</span>
+            <!-- ONGLET 1: DASHBOARD -->
+            <div id="tab-dashboard" class="tab-content active">
+                <section class="kpi-grid">
+                    <div class="card kpi-card">
+                        <div class="kpi-icon blue"><i class="fa-solid fa-briefcase"></i></div>
+                        <div class="kpi-info">
+                            <h3>Offres IA Détectées</h3>
+                            <p class="kpi-value" id="kpi-jobs">{{ stats.jobs }}</p>
+                            <span class="kpi-subtext">Total offres CSV</span>
+                        </div>
+                    </div>
+
+                    <div class="card kpi-card">
+                        <div class="kpi-icon purple"><i class="fa-solid fa-sack-dollar"></i></div>
+                        <div class="kpi-info">
+                            <h3>Salaire Moyen</h3>
+                            <p class="kpi-value" id="kpi-salary">${{ stats.avg_salary }}</p>
+                            <span class="kpi-subtext">Annuel USD</span>
+                        </div>
+                    </div>
+
+                    <div class="card kpi-card">
+                        <div class="kpi-icon green"><i class="fa-solid fa-chart-simple"></i></div>
+                        <div class="kpi-info">
+                            <h3>Score de Demande</h3>
+                            <p class="kpi-value" id="kpi-demand">{{ stats.avg_demand }} / 10</p>
+                            <span class="kpi-subtext">Moyenne du marché</span>
+                        </div>
+                    </div>
+
+                    <div class="card kpi-card">
+                        <div class="kpi-icon orange"><i class="fa-solid fa-house-laptop"></i></div>
+                        <div class="kpi-info">
+                            <h3>Postes Remote</h3>
+                            <p class="kpi-value" id="kpi-remote">{{ stats.remote_friendly_pct }}%</p>
+                            <span class="kpi-subtext">Télétravail possible</span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION FILTRES -->
+                <div class="card filter-card" style="margin-bottom: 20px;">
+                    <h2><i class="fa-solid fa-filter"></i> Filtres du marché</h2>
+                    <div style="display: flex; gap: 15px; margin-top: 10px;">
+                        <select id="filterCategory" class="table-search-input" style="margin-bottom: 0;"
+                            onchange="filterData()">
+                            <option value="">Toutes les catégories</option>
+                            {% for cat in categories %}
+                            <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                        <select id="filterCountry" class="table-search-input" style="margin-bottom: 0;"
+                            onchange="filterData()">
+                            <option value="">Tous les pays</option>
+                            {% for country in countries %}
+                            <option value="{{ country }}">{{ country }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                 </div>
 
-                <div class="card kpi-card">
-                    <div class="kpi-icon purple"><i class="fa-solid fa-code"></i></div>
-                    <div class="kpi-info">
-                        <h3>Compétence Top</h3>
-                        <p class="kpi-value">PyTorch / LLM</p>
-                        <span class="kpi-subtext">Demande à 68%</span>
+                <!-- SECTION GRAPHIQUES -->
+                <div class="action-grid" style="margin-bottom: 20px;">
+                    <div class="card">
+                        <h2><i class="fa-solid fa-chart-pie"></i> Répartition par Catégorie</h2>
+                        <div style="position: relative; height:240px;">
+                            <canvas id="categoryChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <h2><i class="fa-solid fa-chart-bar"></i> Salaire Moyen par Poste Top 5</h2>
+                        <div style="position: relative; height:240px;">
+                            <canvas id="salaryChart"></canvas>
+                        </div>
                     </div>
                 </div>
 
-                <div class="card kpi-card">
-                    <div class="kpi-icon green"><i class="fa-solid fa-hard-drive"></i></div>
-                    <div class="kpi-info">
-                        <h3>Redis Persistence</h3>
-                        <p class="kpi-value">StatefulSet OK</p>
-                        <span class="kpi-subtext">PVC hostpath-storage</span>
-                    </div>
-                </div>
-
-                <div class="card kpi-card">
-                    <div class="kpi-icon orange"><i class="fa-solid fa-clock-rotate-left"></i></div>
-                    <div class="kpi-info">
-                        <h3>Dernier Check CSV</h3>
-                        <p class="kpi-value">Job Completed</p>
-                        <span class="kpi-subtext">CronJob active (5 min)</span>
-                    </div>
-                </div>
-            </section>
-
-            <section class="dashboard-grid">
+                <!-- TABLEAU DE DONNÉES -->
                 <div class="card table-card">
-                    <h2><i class="fa-solid fa-list-check"></i> Postes IA les plus recherchés</h2>
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Intitulé du poste</th>
-                                <th>Compétences clés</th>
-                                <th>Salaire Moyen</th>
-                                <th>Tendance</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><strong>LLM / GenAI Engineer</strong></td>
-                                <td><span class="tag">Python</span> <span class="tag">LangChain</span> <span
-                                        class="tag">vLLM</span></td>
-                                <td>115k €</td>
-                                <td><span class="status-pill high">Très haute</span></td>
-                            </tr>
-                            <tr>
-                                <td><strong>Computer Vision Engineer</strong></td>
-                                <td><span class="tag">PyTorch</span> <span class="tag">OpenCV</span> <span
-                                        class="tag">CUDA</span></td>
-                                <td>95k €</td>
-                                <td><span class="status-pill medium">Haute</span></td>
-                            </tr>
-                            <tr>
-                                <td><strong>MLOps Specialist</strong></td>
-                                <td><span class="tag">Kubernetes</span> <span class="tag">Docker</span> <span
-                                        class="tag">MLflow</span></td>
-                                <td>105k €</td>
-                                <td><span class="status-pill high">Très haute</span></td>
-                            </tr>
-                            <tr>
-                                <td><strong>Data Scientist NLP</strong></td>
-                                <td><span class="tag">Transformers</span> <span class="tag">BERT</span> <span
-                                        class="tag">SpaCy</span></td>
-                                <td>88k €</td>
-                                <td><span class="status-pill medium">Stable</span></td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <h2><i class="fa-solid fa-list-check"></i> Postes IA (Données CSV)</h2>
+                    <div class="table-container">
+                        <table class="data-table" id="jobsTable">
+                            <thead>
+                                <tr>
+                                    <th>Intitulé du poste</th>
+                                    <th>Compétences / Techno</th>
+                                    <th>Catégorie / Pays</th>
+                                    <th>Salaire ($)</th>
+                                    <th>Score Demande</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for job in jobs %}
+                                <tr data-category="{{ job.get('job_category', '') }}"
+                                    data-country="{{ job.get('country', '') }}">
+                                    <td><strong>{{ job.get('job_title') or job.get('title') or 'Poste IA' }}</strong>
+                                    </td>
+                                    <td>
+                                        {% set raw_skills = job.get('required_skills') or job.get('skills') or '' %}
+                                        {% set skills = raw_skills.replace('|', ',').split(',') %}
+                                        {% for skill in skills %}
+                                        {% if skill.strip() %}
+                                        <span class="tag">{{ skill.strip() }}</span>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </td>
+                                    <td><small>{{ job.get('job_category', '-') }} | {{ job.get('country', '-')
+                                            }}</small></td>
+                                    <td>${{ job.get('annual_salary_usd', 'N/A') }}</td>
+                                    <td><span class="status-pill high">{{ job.get('demand_score', 'N/A') }}/10</span>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="5" style="text-align: center; color: var(--text-muted);">Aucune donnée
+                                        chargée.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
+            </div>
 
-                <div class="card infra-card" id="workloads">
-                    <h2><i class="fa-solid fa-network-wired"></i> État du Cluster MicroK8s</h2>
+            <!-- ONGLET 2: WORKLOADS K8S -->
+            <div id="tab-workloads" class="tab-content">
+                <div class="card infra-card">
+                    <h2><i class="fa-solid fa-network-wired"></i> Environnement d'Exécution</h2>
                     <div class="node-status-list">
                         <div class="node-item">
                             <div class="node-header">
-                                <span><i class="fa-solid fa-desktop"></i> k8s-master (192.168.56.10)</span>
-                                <span class="status-pill high">Control Plane + Worker</span>
+                                <span><i class="fa-solid fa-desktop"></i> Pod actif :</span>
+                                <span class="status-pill high">{{ pod }}</span>
                             </div>
-                            <div class="progress-bar">
-                                <div class="fill" style="width: 21%"></div>
-                            </div>
-                            <small>CPU: 21% | RAM: 61%</small>
                         </div>
-
                         <div class="node-item">
                             <div class="node-header">
-                                <span><i class="fa-solid fa-server"></i> k8s-worker1 (192.168.56.11)</span>
-                                <span class="status-pill high">App Worker</span>
+                                <span><i class="fa-solid fa-server"></i> Nœud d'accueil :</span>
+                                <span class="status-pill high">{{ node }}</span>
                             </div>
-                            <div class="progress-bar">
-                                <div class="fill" style="width: 22%"></div>
-                            </div>
-                            <small>CPU: 22% | RAM: 45%</small>
                         </div>
                     </div>
 
@@ -152,48 +188,54 @@
                         <h3>Objets déployés</h3>
                         <ul>
                             <li><i class="fa-solid fa-check text-success"></i> Deployment:
-                                <code>ai-jobs-dashboard</code> (2 Replicas)</li>
-                            <li><i class="fa-solid fa-check text-success"></i> StatefulSet: <code>redis-demo</code> (PVC
-                                256Mi Bound)</li>
-                            <li><i class="fa-solid fa-check text-success"></i> DaemonSet: <code>node-agent</code> (2
-                                Pods)</li>
-                            <li><i class="fa-solid fa-check text-success"></i> CronJob: <code>health-report</code>
-                                (Schedule: */5)</li>
+                                <code>ai-jobs-dashboard</code></li>
+                            <li><i class="fa-solid fa-check text-success"></i> StatefulSet: <code>redis-demo</code></li>
+                            <li><i class="fa-solid fa-check text-success"></i> DaemonSet: <code>node-agent</code></li>
+                            <li><i class="fa-solid fa-check text-success"></i> CronJob: <code>health-report</code></li>
                         </ul>
                     </div>
                 </div>
-            </section>
+            </div>
 
-            <section class="action-grid" style="margin-top: 24px;">
-                <div class="card action-card">
-                    <h2><i class="fa-solid fa-flask"></i> Actions & Tests de Résilience (HA)</h2>
-                    <div class="button-group">
-                        <button class="btn btn-primary" onclick="runJobCSV()"><i class="fa-solid fa-play"></i> Lancer
-                            Job csv-check</button>
-                        <button class="btn btn-warning" onclick="simulatePodCrash()"><i class="fa-solid fa-skull"></i>
-                            Simuler Crash Pod Dashboard</button>
-                        <button class="btn btn-info" onclick="testRedis()"><i class="fa-solid fa-database"></i> Tester
-                            Persistance Redis</button>
-                        <button class="btn btn-danger" onclick="toggleNodeFail()"><i class="fa-solid fa-power-off"></i>
-                            Arrêt Nœud Worker</button>
+            <!-- ONGLET 3: HEALTH & TESTS HA -->
+            <div id="tab-health" class="tab-content">
+                <section class="action-grid">
+                    <div class="card action-card">
+                        <h2><i class="fa-solid fa-flask"></i> Actions & Tests de Résilience (HA)</h2>
+                        <div class="button-group">
+                            <button class="btn btn-primary" onclick="runJobCSV()"><i class="fa-solid fa-play"></i>
+                                Lancer Job csv-check</button>
+                            <button class="btn btn-warning" onclick="simulatePodCrash()"><i
+                                    class="fa-solid fa-skull"></i> Simuler Crash Pod Dashboard</button>
+                            <button class="btn btn-info" onclick="testRedis()"><i class="fa-solid fa-database"></i>
+                                Tester Persistance Redis</button>
+                            <button class="btn btn-danger" onclick="toggleNodeFail()"><i
+                                    class="fa-solid fa-power-off"></i> Arrêt Nœud Worker</button>
+                        </div>
                     </div>
-                </div>
 
-                <div class="card terminal-card">
-                    <div class="terminal-header">
-                        <span><i class="fa-solid fa-terminal"></i> Console Cluster MicroK8s — Logs & Events</span>
-                        <button class="btn-clear" onclick="clearTerminal()">Vider</button>
+                    <div class="card terminal-card">
+                        <div class="terminal-header">
+                            <span><i class="fa-solid fa-terminal"></i> Console Cluster MicroK8s — Logs & Events</span>
+                            <button class="btn-clear" onclick="clearTerminal()">Vider</button>
+                        </div>
+                        <div class="terminal-body" id="terminalConsole">
+                            <p class="term-line system">[INFO] Connexion au pod {{ pod }} (Node: {{ node }})...</p>
+                            <p class="term-line success">[SUCCESS] Serveur prêt à recevoir les commandes</p>
+                        </div>
                     </div>
-                    <div class="terminal-body" id="terminalConsole">
-                        <p class="term-line system">[INFO] Cluster MicroK8s HA connecté (192.168.56.10 /
-                            192.168.56.11)...</p>
-                        <p class="term-line success">[SUCCESS] 2/2 Nœuds Ready | Control Plane actif</p>
-                    </div>
-                </div>
-            </section>
+                </section>
+            </div>
 
             <div id="toastContainer" class="toast-container"></div>
         </main>
     </div>
+
+    <script id="jobs-data" type="application/json">
+    {{ jobs | tojson | safe }}
+    </script>
+
+    <script src="/static/app.js"></script>
 </body>
+
 </html>

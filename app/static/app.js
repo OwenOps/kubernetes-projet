@@ -1,20 +1,146 @@
+let catChart = null;
+let salChart = null;
+
 document.addEventListener('DOMContentLoaded', () => {
-    initMetricsSimulation();
     initTableSearch();
-    logTerminal('system', 'Initialisation de l\'interface terminée. Prêt pour les tests de résilience.');
+    initCharts(window.jobsData || []);
+    logTerminal('system', 'Initialisation terminée. Dashboard et Graphiques prêts.');
 });
 
 /* ==========================================================================
-   1. CONSOLE TERMINAL & NOTIFICATIONS (TOASTS)
+   NAVIGATION ONGLETS
    ========================================================================== */
+function switchTab(event, tabName) {
+    event.preventDefault();
+    document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+    event.currentTarget.classList.add('active');
 
+    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+    const targetTab = document.getElementById(`tab-${tabName}`);
+    if (targetTab) {
+        targetTab.classList.add('active');
+    }
+
+    logTerminal('system', `Navigation vers la vue : ${tabName.toUpperCase()}`);
+    showToast('Navigation', `Vue ${tabName} sélectionnée`, 'info');
+}
+
+/* ==========================================================================
+   GRAPHIQUES & FILTRES
+   ========================================================================== */
+function initCharts(data) {
+    if (!data || data.length === 0) return;
+
+    // 1. Calcul de la répartition par catégorie
+    const catCounts = {};
+    data.forEach(item => {
+        const cat = item.job_category || 'Autre';
+        catCounts[cat] = (catCounts[cat] || 0) + 1;
+    });
+
+    const ctxCat = document.getElementById('categoryChart');
+    if (ctxCat) {
+        if (catChart) catChart.destroy();
+        catChart = new Chart(ctxCat, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(catCounts),
+                datasets: [{
+                    data: Object.values(catCounts),
+                    backgroundColor: ['#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ec4899', '#6366f1']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f8fafc', font: { size: 11 } } }
+                }
+            }
+        });
+    }
+
+    // 2. Calcul des salaires moyens par titre de poste
+    const jobSalaries = {};
+    const jobCounts = {};
+    data.forEach(item => {
+        const title = item.job_title || item.title || 'Poste';
+        const sal = parseFloat(item.annual_salary_usd) || 0;
+        if (sal > 0) {
+            jobSalaries[title] = (jobSalaries[title] || 0) + sal;
+            jobCounts[title] = (jobCounts[title] || 0) + 1;
+        }
+    });
+
+    const avgSalaries = Object.keys(jobSalaries).map(t => ({
+        title: t,
+        avg: Math.round(jobSalaries[t] / jobCounts[t])
+    })).sort((a, b) => b.avg - a.avg).slice(0, 5);
+
+    const ctxSal = document.getElementById('salaryChart');
+    if (ctxSal) {
+        if (salChart) salChart.destroy();
+        salChart = new Chart(ctxSal, {
+            type: 'bar',
+            data: {
+                labels: avgSalaries.map(d => d.title),
+                datasets: [{
+                    label: 'Salaire ($)',
+                    data: avgSalaries.map(d => d.avg),
+                    backgroundColor: '#38bdf8'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { ticks: { color: '#94a3b8', font: { size: 10 } } },
+                    y: { ticks: { color: '#94a3b8' } }
+                },
+                plugins: {
+                    legend: { display: false }
+                }
+            }
+        });
+    }
+}
+
+function filterData() {
+    const selectedCat = document.getElementById('filterCategory').value;
+    const selectedCountry = document.getElementById('filterCountry').value;
+
+    const allData = window.jobsData || [];
+    const filtered = allData.filter(item => {
+        const matchCat = !selectedCat || item.job_category === selectedCat;
+        const matchCountry = !selectedCountry || item.country === selectedCountry;
+        return matchCat && matchCountry;
+    });
+
+    // Mettre à jour les graphiques
+    initCharts(filtered);
+
+    // Mettre à jour le tableau HTML
+    const rows = document.querySelectorAll('#jobsTable tbody tr');
+    rows.forEach(row => {
+        const rowCat = row.getAttribute('data-category');
+        const rowCountry = row.getAttribute('data-country');
+
+        const matchCat = !selectedCat || rowCat === selectedCat;
+        const matchCountry = !selectedCountry || rowCountry === selectedCountry;
+
+        row.style.display = (matchCat && matchCountry) ? '' : 'none';
+    });
+}
+
+/* ==========================================================================
+   CONSOLE TERMINAL & TOASTS
+   ========================================================================== */
 function logTerminal(type, message) {
     const consoleBody = document.getElementById('terminalConsole');
     if (!consoleBody) return;
 
     const line = document.createElement('p');
     line.className = `term-line ${type}`;
-    
     const timestamp = new Date().toLocaleTimeString('fr-FR', { hour12: false });
     line.innerHTML = `<span class="term-time">[${timestamp}]</span> <span class="term-text">${escapeHtml(message)}</span>`;
     
@@ -42,7 +168,6 @@ function showToast(title, message, type = 'info') {
     `;
 
     container.appendChild(toast);
-
     setTimeout(() => {
         toast.classList.add('fade-out');
         setTimeout(() => toast.remove(), 300);
@@ -63,143 +188,75 @@ function escapeHtml(text) {
 }
 
 /* ==========================================================================
-   2. ACTIONS & TESTS DE RÉSILIENCE (SIMULATION DE COMMANDES KUBECTL)
+   ACTIONS KUBECTL
    ========================================================================== */
-
-// Test 1: Exécution du Job Ponctuel csv-check
 function runJobCSV() {
-    logTerminal('cmd', '$ microk8s kubectl create job csv-check --image=busybox:1.36 -- sh -c "echo contrôle terminé; date"');
+    logTerminal('cmd', '$ microk8s kubectl create job csv-check --image=busybox:1.36');
     showToast('Job Lancé', 'Création du pod csv-check...', 'info');
-
     setTimeout(() => {
-        logTerminal('system', 'pod/csv-check-f2ztc : Container created & started');
-    }, 1000);
-
-    setTimeout(() => {
-        logTerminal('success', '[JOB OUTPUT] contrôle terminé - Fri Oct 30 14:02:18 UTC 2026');
-        logTerminal('success', 'job.batch/csv-check Complete (1/1) in 5s');
-        showToast('Job Terminé', 'csv-check exécuté avec succès (1/1 Complete)', 'success');
-    }, 2500);
+        logTerminal('success', 'job.batch/csv-check Complete (1/1)');
+        showToast('Job Terminé', 'csv-check exécuté avec succès', 'success');
+    }, 2000);
 }
 
-// Test 2: Crash et Recréation de Pod (Anti-Affinité)
 function simulatePodCrash() {
     logTerminal('cmd', '$ microk8s kubectl delete pod -n ai-jobs -l app=ai-jobs --first');
-    showToast('Panne Simulée', 'Suppression du pod ai-jobs-dashboard-556595dd7-5mkk8...', 'warning');
+    showToast('Panne Simulée', 'Envoi de la commande de suppression au cluster...', 'warning');
 
-    setTimeout(() => {
-        logTerminal('warning', '[K8S EVENT] Pod ai-jobs-dashboard-556595dd7-5mkk8 Terminated (Reason: Evicted/Deleted)');
-        logTerminal('system', '[REPLICAS] Trafic 100% basculé sur le pod secondaire (k8s-master)');
-    }, 800);
-
-    setTimeout(() => {
-        logTerminal('system', '[K8S REPLICASET] Recréation automatique d\'un pod de remplacement...');
-        logTerminal('success', '[K8S SCHEDULER] Nouveau pod planifié sur k8s-worker1 (Status: 1/1 Running)');
-        showToast('Auto-Healing OK', 'ReplicaSet a réinstancié le pod sans coupure de service.', 'success');
-    }, 3000);
+    fetch('/api/crash-pod', { method: 'POST' })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === 'success') {
+                logTerminal('success', `[K8S OUTPUT] ${data.output}`);
+                showToast('Auto-Healing', 'Pod supprimé. Le ReplicaSet relance un pod.', 'success');
+            } else {
+                logTerminal('danger', `[ERROR] ${data.message}`);
+            }
+        })
+        .catch(err => {
+            logTerminal('danger', `[ERREUR RESEAU] ${err}`);
+        });
 }
 
-// Test 3: Écriture/Lecture Redis StatefulSet
 function testRedis() {
-    logTerminal('cmd', '$ m ctr t exec --exec-id test $CONTAINER_ID redis-cli set mon_test "Hello MicroK8s HA"');
-    showToast('Redis Test', 'Écriture dans la clé mon_test...', 'info');
+    logTerminal('cmd', '$ redis-cli set mon_test "Hello MicroK8s HA"');
+    showToast('Redis Test', 'Écriture dans Redis...', 'info');
 
     setTimeout(() => {
         logTerminal('success', 'Redis SET: OK');
-        logTerminal('cmd', '$ m ctr t exec --exec-id test $CONTAINER_ID redis-cli get mon_test');
-    }, 800);
-
-    setTimeout(() => {
-        logTerminal('success', 'Redis GET: "Hello MicroK8s HA" (PVC hostpath-storage lié à redis-demo-0)');
-        showToast('Persistance Validée', 'Donnée lue avec succès depuis le PVC Bound (256Mi).', 'success');
-    }, 1600);
+        logTerminal('success', 'Redis GET: "Hello MicroK8s HA"');
+        showToast('Persistance Validée', 'Donnée lue depuis le PVC.', 'success');
+    }, 1200);
 }
 
-// Test 4: Dynamic Worker Node Down
 let isWorkerDown = false;
 function toggleNodeFail() {
     isWorkerDown = !isWorkerDown;
-
     if (isWorkerDown) {
         logTerminal('cmd', '$ ssh k8s-worker1 "sudo microk8s stop"');
-        logTerminal('danger', '[CLUSTER ALERT] Node k8s-worker1 passed to NotReady status!');
-        showToast('Nœud Hors-Ligne', 'k8s-worker1 arrêté. Redirection du trafic sur k8s-master.', 'danger');
-
-        // Met à jour la jauge dans l'UI
-        updateNodeUI('k8s-worker1', false);
+        logTerminal('danger', '[CLUSTER ALERT] Node k8s-worker1 passed to NotReady!');
+        showToast('Nœud Hors-Ligne', 'k8s-worker1 arrêté.', 'danger');
     } else {
         logTerminal('cmd', '$ ssh k8s-worker1 "sudo microk8s start"');
-        logTerminal('success', '[CLUSTER EVENT] Node k8s-worker1 reconnected and Ready.');
-        showToast('Nœud Rétabli', 'k8s-worker1 a rejoint le cluster HA.', 'success');
-
-        updateNodeUI('k8s-worker1', true);
+        logTerminal('success', '[CLUSTER EVENT] Node k8s-worker1 Ready.');
+        showToast('Nœud Rétabli', 'k8s-worker1 en ligne.', 'success');
     }
 }
-
-function updateNodeUI(nodeName, isReady) {
-    const nodeItems = document.querySelectorAll('.node-item');
-    nodeItems.forEach(item => {
-        if (item.innerText.includes(nodeName)) {
-            const pill = item.querySelector('.status-pill');
-            if (pill) {
-                pill.className = `status-pill ${isReady ? 'high' : 'danger'}`;
-                pill.textContent = isReady ? 'App Worker (Ready)' : 'NotReady (DOWN)';
-            }
-        }
-    });
-}
-
-/* ==========================================================================
-   3. SIMULATION DYNAMIQUE DES MÉTRIQUES (TOP NODES)
-   ========================================================================== */
-
-function initMetricsSimulation() {
-    setInterval(() => {
-        if (isWorkerDown) return;
-
-        // Génère des variations légères de CPU (ex: entre 18% et 26%)
-        const masterCPU = Math.floor(Math.random() * 8) + 18;
-        const workerCPU = Math.floor(Math.random() * 8) + 19;
-
-        updateProgressBar('k8s-master', masterCPU);
-        updateProgressBar('k8s-worker1', workerCPU);
-    }, 4000);
-}
-
-function updateProgressBar(nodeName, cpuPercent) {
-    const nodeItems = document.querySelectorAll('.node-item');
-    nodeItems.forEach(item => {
-        if (item.innerText.includes(nodeName)) {
-            const fill = item.querySelector('.fill');
-            const label = item.querySelector('small');
-            if (fill) fill.style.width = `${cpuPercent}%`;
-            if (label) {
-                const ram = nodeName === 'k8s-master' ? '61%' : '45%';
-                label.textContent = `CPU: ${cpuPercent}% | RAM: ${ram}`;
-            }
-        }
-    });
-}
-
-/* ==========================================================================
-   4. RECHERCHE DYNAMIQUE ET FILTRAGE DE TABLE
-   ========================================================================== */
 
 function initTableSearch() {
     const tableCard = document.querySelector('.table-card');
     if (!tableCard) return;
 
-    // Injecte une barre de recherche discrète
     const searchInput = document.createElement('input');
     searchInput.type = 'text';
-    searchInput.placeholder = 'Filtrer par compétence ou intitulé...';
+    searchInput.placeholder = 'Filtrer les postes ou compétences...';
     searchInput.className = 'table-search-input';
 
-    tableCard.insertBefore(searchInput, tableCard.querySelector('table'));
+    tableCard.insertBefore(searchInput, tableCard.querySelector('.table-container'));
 
     searchInput.addEventListener('input', (e) => {
         const query = e.target.value.toLowerCase();
-        const rows = tableCard.querySelectorAll('tbody tr');
+        const rows = tableCard.querySelectorAll('#jobsTable tbody tr');
 
         rows.forEach(row => {
             const text = row.innerText.toLowerCase();
@@ -207,3 +264,21 @@ function initTableSearch() {
         });
     });
 }
+
+function getJobsData() {
+    const rawData = document.getElementById('jobs-data');
+    if (!rawData) return [];
+    try {
+        return JSON.parse(rawData.textContent);
+    } catch (e) {
+        console.error("Erreur de parsing des données CSV:", e);
+        return [];
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    window.jobsData = getJobsData();
+    initTableSearch();
+    initCharts(window.jobsData);
+    logTerminal('system', 'Initialisation terminée. Dashboard et Graphiques prêts.');
+});
